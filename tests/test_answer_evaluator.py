@@ -1,4 +1,3 @@
-
 from unittest.mock import MagicMock
 
 import pytest
@@ -8,6 +7,7 @@ from app.answer_evaluator import (
     EvaluationResult,
     EvaluationStatus,
 )
+from app.llm_service import LLMUnavailableError
 
 
 def test_evaluator_returns_not_evaluated():
@@ -84,8 +84,7 @@ def test_llm_evaluator_supported_answer():
     llm_service = MagicMock()
 
     llm_service.generate.return_value = (
-        '{"status": "supported", '
-        '"explanation": "Cevap kaynakla uyumludur."}'
+        '{"status": "supported", "explanation": "Cevap kaynakla uyumludur."}'
     )
 
     evaluator = AnswerEvaluator(llm_service=llm_service)
@@ -111,8 +110,7 @@ def test_llm_evaluator_unsupported_answer():
     llm_service = MagicMock()
 
     llm_service.generate.return_value = (
-        '{"status": "unsupported", '
-        '"explanation": "Kaynakta işsizlik oranı bulunmuyor."}'
+        '{"status": "unsupported", "explanation": "Kaynakta işsizlik oranı bulunmuyor."}'
     )
 
     evaluator = AnswerEvaluator(llm_service=llm_service)
@@ -154,3 +152,34 @@ def test_llm_evaluator_invalid_json():
     assert result.is_supported is False
     assert result.confidence is None
     assert "could not be validated" in result.explanation
+
+
+def test_evaluator_handles_llm_unavailable():
+    """Return NOT_EVALUATED when Gemini is unavailable."""
+
+    from unittest.mock import Mock
+
+    llm_service = Mock()
+    llm_service.generate.side_effect = LLMUnavailableError("Gemini service temporarily unavailable")
+
+    evaluator = AnswerEvaluator(llm_service=llm_service)
+
+    result = evaluator.evaluate(
+        answer="Gençler ekonomik sorunlar yaşayabilir. [1]",
+        sources=[
+            {
+                "id": 1,
+                "text": (
+                    "Gençler işsizlik ve gelir yetersizliği "
+                    "nedeniyle ekonomik sorunlar yaşamaktadır."
+                ),
+            }
+        ],
+    )
+
+    assert result.status == EvaluationStatus.NOT_EVALUATED
+    assert result.is_supported is False
+    assert result.confidence is None
+    assert "kullanılamadığı" in result.explanation
+
+    llm_service.generate.assert_called_once()

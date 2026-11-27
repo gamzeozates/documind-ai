@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -31,7 +30,6 @@ class QdrantStore:
                 ),
             )
 
-
     def upsert_chunks(
         self,
         chunks: list[dict],
@@ -46,10 +44,7 @@ class QdrantStore:
         if not chunks:
             raise ValueError("chunks must not be empty")
 
-        if (
-            embeddings.ndim != 2
-            or embeddings.shape != (len(chunks), self.vector_size)
-        ):
+        if embeddings.ndim != 2 or embeddings.shape != (len(chunks), self.vector_size):
             raise ValueError("Invalid embeddings shape")
 
         if not np.isfinite(embeddings).all():
@@ -86,8 +81,6 @@ class QdrantStore:
             points=points,
             wait=True,
         )
-
-
 
     def search(
         self,
@@ -144,7 +137,6 @@ class QdrantStore:
 
         return results
 
-
     def delete_document(self, document_id: str) -> None:
         """Delete all points belonging to a document."""
 
@@ -182,10 +174,7 @@ class QdrantStore:
         if not chunks:
             raise ValueError("chunks must not be empty")
 
-        if (
-            embeddings.ndim != 2
-            or embeddings.shape != (len(chunks), self.vector_size)
-        ):
+        if embeddings.ndim != 2 or embeddings.shape != (len(chunks), self.vector_size):
             raise ValueError("Invalid embeddings shape")
 
         if not np.isfinite(embeddings).all():
@@ -199,7 +188,6 @@ class QdrantStore:
             document_id=document_id,
         )
 
-
     def count(self) -> int:
         """Return the number of stored points."""
 
@@ -209,6 +197,68 @@ class QdrantStore:
         )
 
         return result.count
+
+    def list_documents(self) -> list[dict]:
+        """List unique documents stored in Qdrant."""
+
+        documents = {}
+        offset = None
+
+        while True:
+            points, offset = self.client.scroll(
+                collection_name=self.collection_name,
+                limit=100,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+
+            for point in points:
+                payload = point.payload or {}
+
+                document_id = payload.get("document_id")
+                document_name = payload.get("document_name")
+                page_number = payload.get("page_number")
+
+                if not document_id or not document_name:
+                    continue
+
+                if document_id not in documents:
+                    documents[document_id] = {
+                        "document_id": document_id,
+                        "document_name": document_name,
+                        "page_numbers": set(),
+                        "chunk_count": 0,
+                    }
+
+                document = documents[document_id]
+                document["chunk_count"] += 1
+
+                if isinstance(page_number, int):
+                    document["page_numbers"].add(page_number)
+
+            if offset is None:
+                break
+
+        results = []
+
+        for document in documents.values():
+            results.append(
+                {
+                    "document_id": document["document_id"],
+                    "document_name": document["document_name"],
+                    "page_count": len(document["page_numbers"]),
+                    "chunk_count": document["chunk_count"],
+                }
+            )
+
+        return sorted(
+            results,
+            key=lambda item: (
+                item["document_name"].lower(),
+                item["document_id"],
+            ),
+        )
 
     def close(self) -> None:
         """Close the Qdrant client."""

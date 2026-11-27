@@ -2,7 +2,7 @@ import json
 from dataclasses import dataclass
 from enum import Enum
 
-from app.llm_service import LLMService
+from app.llm_service import LLMService, LLMUnavailableError
 
 
 class EvaluationStatus(str, Enum):
@@ -98,7 +98,17 @@ Answer to evaluate:
 </answer>
 """.strip()
 
-        raw_response = self.llm_service.generate(prompt)
+        try:
+            raw_response = self.llm_service.generate(prompt)
+
+        except LLMUnavailableError:
+            return EvaluationResult(
+                status=EvaluationStatus.NOT_EVALUATED,
+                explanation=(
+                    "Gemini servisi geçici olarak kullanılamadığı için cevap doğrulanamadı."
+                ),
+                confidence=None,
+            )
 
         try:
             data = json.loads(raw_response)

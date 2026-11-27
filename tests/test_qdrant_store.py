@@ -1,4 +1,3 @@
-
 import numpy as np
 import pytest
 
@@ -396,10 +395,7 @@ def test_replace_document_removes_obsolete_chunks(store):
 
     assert len(results) == 3
     assert {result["chunk_id"] for result in results} == {1, 2, 3}
-    assert all(
-        result["text"].startswith("Updated content")
-        for result in results
-    )
+    assert all(result["text"].startswith("Updated content") for result in results)
 
 
 def test_upsert_rejects_nan_embeddings(store):
@@ -425,3 +421,62 @@ def test_upsert_rejects_nan_embeddings(store):
         )
 
     assert store.count() == 0
+
+
+def test_list_documents_groups_chunks(tmp_path):
+    store = QdrantStore(
+        storage_path=str(tmp_path / "qdrant"),
+    )
+
+    try:
+        chunks = [
+            {
+                "chunk_id": 0,
+                "document_name": "guide.pdf",
+                "page_number": 1,
+                "text": "First chunk",
+            },
+            {
+                "chunk_id": 1,
+                "document_name": "guide.pdf",
+                "page_number": 1,
+                "text": "Second chunk",
+            },
+            {
+                "chunk_id": 2,
+                "document_name": "guide.pdf",
+                "page_number": 2,
+                "text": "Third chunk",
+            },
+        ]
+
+        embeddings = np.ones((3, 384), dtype=np.float32)
+
+        store.upsert_chunks(
+            chunks=chunks,
+            embeddings=embeddings,
+            document_id="test-document-1",
+        )
+
+        documents = store.list_documents()
+
+        assert len(documents) == 1
+        assert documents[0]["document_id"] == "test-document-1"
+        assert documents[0]["document_name"] == "guide.pdf"
+        assert documents[0]["page_count"] == 2
+        assert documents[0]["chunk_count"] == 3
+
+    finally:
+        store.close()
+
+
+def test_list_documents_empty_collection(tmp_path):
+    store = QdrantStore(
+        storage_path=str(tmp_path / "empty_qdrant"),
+    )
+
+    try:
+        assert store.list_documents() == []
+
+    finally:
+        store.close()
